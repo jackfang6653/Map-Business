@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+scraper.db
+scraper.db-shm
+scraper.db-wal
+backend/
+exports/
+.hermes/
+*.egg-info/
+dist/
+build/
+.env

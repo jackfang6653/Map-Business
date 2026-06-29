@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Google Maps Scraper</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗺️</text></svg>">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <span class="logo">🗺️</span>
+                <div>
+                    <h1>Google Maps Scraper</h1>
+                    <div class="version">v1.0 · Business Lead Extractor</div>
+                </div>
+            </div>
+
+            <!-- Location -->
+            <div class="sidebar-section">
+                <label for="location">📍 Location</label>
+                <input type="text" id="location" placeholder="e.g. Tokyo, Japan or New York, NY" value="Tokyo, Japan">
+                <div class="hint">City, region, or specific area</div>
+            </div>
+
+            <!-- Keywords -->
+            <div class="sidebar-section">
+                <label for="keywords">🔍 Keywords</label>
+                <textarea id="keywords" placeholder="Restaurant&#10;Dentist&#10;Hotel&#10;Law Firm">Restaurant
+Dentist
+Hotel</textarea>
+                <div class="hint">One per line, or comma-separated</div>
+            </div>
+
+            <!-- Settings -->
+            <div class="sidebar-section">
+                <label for="max_results">📊 Max Results (per keyword)</label>
+                <input type="number" id="max_results" value="100" min="10" max="1000" step="10">
+                <div class="hint">10–1000 results per keyword</div>
+            </div>
+
+            <div class="sidebar-section">
+                <label for="concurrency">⚡ Parallel Workers</label>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <input type="range" id="concurrency" value="4" min="1" max="8" step="1"
+                           style="flex: 1; accent-color: var(--accent);"
+                           oninput="document.getElementById('concurrency-val').textContent = this.value">
+                    <span id="concurrency-val" style="font-weight: 700; color: var(--accent-light); min-width: 20px; text-align: center;">4</span>
+                </div>
+                <div class="hint">1 = sequential · 4 = fast · 8 = aggressive</div>
+            </div>
+
+            <div class="sidebar-section">
+                <label>⚙️ Extraction Options</label>
+                <div class="checkbox-group">
+                    <label class="checkbox-item">
+                        <input type="checkbox" id="extract_email" checked>
+                        <span>📧 Extract Email from website</span>
+                    </label>
+                    <label class="checkbox-item">
+                        <input type="checkbox" id="extract_whatsapp" checked>
+                        <span>💬 Extract WhatsApp from website</span>
+                    </label>
+                    <label class="checkbox-item">
+                        <input type="checkbox" id="extract_website" checked>
+                        <span>🌐 Include website link</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Action buttons -->
+            <div class="sidebar-section" style="display: flex; flex-direction: column; gap: 8px;">
+                <button id="btn-start" class="btn btn-primary" onclick="startScraping()">
+                    ▶ Start Scraping
+                </button>
+                <button id="btn-stop" class="btn btn-danger" onclick="stopScraping()" style="display: none;">
+                    ⏹ Stop
+                </button>
+            </div>
+
+            <!-- Job History -->
+            <div class="sidebar-section" style="flex: 1; display: flex; flex-direction: column; min-height: 0;">
+                <label>📋 Recent Jobs</label>
+                <div id="job-history" style="overflow-y: auto; flex: 1;">
+                    <div style="color: var(--text-muted); font-size: 13px; padding: 8px 0;">No jobs yet</div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main content -->
+        <main class="main-content">
+            <!-- Toolbar -->
+            <div class="toolbar">
+                <div class="toolbar-left">
+                    <span id="status-indicator">
+                        <span class="status-dot pending"></span>
+                        <span id="status-text" style="font-size: 14px; color: var(--text-secondary);">Ready</span>
+                    </span>
+                </div>
+                <div class="toolbar-left">
+                    <div class="stat-badge">
+                        <span>Results:</span>
+                        <span class="count" id="result-count">0</span>
+                    </div>
+                    <div class="stat-badge" id="active-keyword-badge" style="display: none;">
+                        <span>Keyword:</span>
+                        <span class="count" id="active-keyword">—</span>
+                    </div>
+                </div>
+                <div class="toolbar-right">
+                    <button class="btn btn-outline btn-sm" onclick="exportData('excel')" id="btn-excel" disabled>
+                        📥 Excel
+                    </button>
+                    <button class="btn btn-outline btn-sm" onclick="exportData('csv')" id="btn-csv" disabled>
+                        📥 CSV
+                    </button>
+                    <button class="btn btn-outline btn-sm" onclick="exportData('json')" id="btn-json" disabled>
+                        📥 JSON
+                    </button>
+                    <button class="btn btn-outline btn-sm" onclick="deleteActiveJob()" id="btn-delete" style="display: none;">
+                        🗑 Delete
+                    </button>
+                </div>
+            </div>
+
+            <!-- Progress bar -->
+            <div class="progress-container">
+                <div class="progress-bar-wrapper">
+                    <div class="progress-bar-fill" id="progress-bar"></div>
+                </div>
+                <div class="progress-info">
+                    <span id="progress-text">Waiting to start...</span>
+                    <span id="progress-current" class="progress-current"></span>
+                </div>
+            </div>
+
+            <!-- Results table -->
+            <div class="table-container" id="table-container">
+                <div class="empty-state" id="empty-state">
+                    <span class="icon">🗺️</span>
+                    <h2>Ready to Scrape</h2>
+                    <p>Enter a location and keywords, then click <strong>Start Scraping</strong>.<br>
+                    Results will appear here in real-time.</p>
+                </div>
+                <table id="results-table" style="display: none;">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Name</th>
+                            <th>Phone</th>
+                            <th>Email</th>
+                            <th>WhatsApp</th>
+                            <th>Website</th>
+                            <th>Address</th>
+                            <th>Category</th>
+                            <th>Rating</th>
+                        </tr>
+                    </thead>
+                    <tbody id="results-body"></tbody>
+                </table>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // ── State ─────────────────────────────────────────────────
+        let activeJobIds = [];
+        let currentJobId = null;
+        let allResults = [];
+        let pollingInterval = null;
+        let streamSources = [];
+
+        // ── DOM refs ──────────────────────────────────────────────
+        const $ = (sel) => document.querySelector(sel);
+        const $$ = (sel) => document.querySelectorAll(sel);
+
+        const elStartBtn = $('#btn-start');
+        const elStopBtn = $('#btn-stop');
+        const elDeleteBtn = $('#btn-delete');
+        const elProgressBar = $('#progress-bar');
+        const elProgressText = $('#progress-text');
+        const elProgressCurrent = $('#progress-current');
+        const elResultCount = $('#result-count');
+        const elStatusText = $('#status-text');
+        const elStatusDot = document.querySelector('#status-indicator .status-dot');
+        const elEmptyState = $('#empty-state');
+        const elResultsTable = $('#results-table');
+        const elResultsBody = $('#results-body');
+        const elJobHistory = $('#job-history');
+        const elActiveKeyword = $('#active-keyword');
+        const elActiveKeywordBadge = $('#active-keyword-badge');
+        const elBtnExcel = $('#btn-excel');
+        const elBtnCsv = $('#btn-csv');
+        const elBtnJson = $('#btn-json');
+
+        // ── Init ──────────────────────────────────────────────────
+        document.addEventListener('DOMContentLoaded', () => {
+            loadJobHistory();
+        });
+
+        // ── Job History ───────────────────────────────────────────
+        async function loadJobHistory() {
+            try {
+                const resp = await fetch('/api/jobs');
+                const jobs = await resp.json();
+                renderJobHistory(jobs);
+            } catch (e) {
+                console.error('Failed to load job history:', e);
+            }
+        }
+
+        function renderJobHistory(jobs) {
+            if (!jobs || jobs.length === 0) {
+                elJobHistory.innerHTML = '<div style="color: var(--text-muted); font-size: 13px; padding: 8px 0;">No jobs yet</div>';
+                return;
+            }
+
+            elJobHistory.innerHTML = jobs.map(job => {
+                const statusClass = job.status || 'pending';
+                const isActive = job.id === currentJobId;
+                const dateStr = new Date(job.created_at).toLocaleDateString();
+                return `
+                    <div class="job-item ${isActive ? 'active' : ''}" onclick="selectJob('${job.id}')">
+                        <span class="status-dot ${statusClass}"></span>
+                        <div class="job-info">
+                            <div class="job-keyword" title="${escapeHtml(job.keyword)}">${escapeHtml(job.keyword)}</div>
+                            <div class="job-meta">${escapeHtml(job.location)} · ${dateStr}</div>
+                        </div>
+                        <span class="job-count">${job.business_count || 0}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function selectJob(jobId) {
+            currentJobId = jobId;
+            await loadJobResults(jobId);
+            await loadJobHistory();
+
+            // Enable export buttons
+            elBtnExcel.disabled = false;
+            elBtnCsv.disabled = false;
+            elBtnJson.disabled = false;
+            elDeleteBtn.style.display = 'inline-flex';
+
+            // Update status
+            try {
+                const resp = await fetch(`/api/jobs/${jobId}`);
+                const job = await resp.json();
+                updateStatusDisplay(job);
+            } catch (e) {}
+        }
+
+        async function loadJobResults(jobId) {
+            try {
+                const resp = await fetch(`/api/jobs/${jobId}/results`);
+                const data = await resp.json();
+                allResults = data.businesses || [];
+                renderResults(allResults);
+                elResultCount.textContent = data.total || allResults.length;
+            } catch (e) {
+                console.error('Failed to load results:', e);
+            }
+        }
+
+        // ── Start / Stop ──────────────────────────────────────────
+        async function startScraping() {
+            const location = $('#location').value.trim();
+            const keywordsRaw = $('#keywords').value.trim();
+
+            if (!location) { alert('Please enter a location.'); return; }
+            if (!keywordsRaw) { alert('Please enter at least one keyword.'); return; }
+
+            const payload = {
+                location: location,
+                keywords: keywordsRaw,
+                max_results: parseInt($('#max_results').value) || 100,
+                concurrency: parseInt($('#concurrency').value) || 4,
+                extract_email: $('#extract_email').checked,
+                extract_whatsapp: $('#extract_whatsapp').checked,
+                extract_website: $('#extract_website').checked,
+            };
+
+            elStartBtn.disabled = true;
+            elStartBtn.textContent = '⏳ Starting...';
+            elStopBtn.style.display = 'flex';
+            elProgressText.textContent = 'Starting...';
+
+            try {
+                const resp = await fetch('/api/jobs', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                const data = await resp.json();
+
+                if (data.error) {
+                    alert(data.error);
+                    resetUI();
+                    return;
+                }
+
+                activeJobIds = data.job_ids || [];
+                if (activeJobIds.length > 0) {
+                    currentJobId = activeJobIds[0];
+                }
+
+                allResults = [];
+                elEmptyState.style.display = 'none';
+                elProgressBar.className = 'progress-bar-fill';
+                elProgressBar.style.width = '0%';
+
+                // Start polling for all jobs
+                startPolling();
+
+                // Start SSE streams for real-time updates
+                startStreams();
+
+                // Update UI state
+                elStartBtn.style.display = 'none';
+                elStopBtn.style.display = 'flex';
+                elDeleteBtn.style.display = 'inline-flex';
+                elBtnExcel.disabled = true;
+                elBtnCsv.disabled = true;
+                elBtnJson.disabled = true;
+                elActiveKeywordBadge.style.display = 'flex';
+                elActiveKeyword.textContent = payload.keywords.replace(/\n/g, ', ');
+
+                elStatusDot.className = 'status-dot running';
+                elStatusText.textContent = 'Scraping...';
+                elProgressText.textContent = 'Initializing browser...';
+
+                loadJobHistory();
+
+            } catch (e) {
+                alert('Failed to start: ' + e.message);
+                resetUI();
+            }
+        }
+
+        async function stopScraping() {
+            if (!currentJobId) return;
+
+            elStopBtn.disabled = true;
+            elStopBtn.textContent = '⏳ Stopping...';
+
+            try {
+                // Stop all active jobs
+                for (const jid of activeJobIds) {
+                    await fetch(`/api/jobs/${jid}/stop`, { method: 'POST' });
+                }
+            } catch (e) {
+                console.error('Stop error:', e);
+            }
+
+            stopStreams();
+            clearInterval(pollingInterval);
+            pollingInterval = null;
+
+            elStatusDot.className = 'status-dot stopped';
+            elStatusText.textContent = 'Stopped';
+            elProgressBar.classList.add('completed');
+            elProgressText.textContent = 'Stopped by user';
+
+            resetUI();
+            loadJobHistory();
+        }
+
+        function resetUI() {
+            elStartBtn.style.display = 'flex';
+            elStartBtn.disabled = false;
+            elStartBtn.textContent = '▶ Start Scraping';
+            elStopBtn.style.display = 'none';
+            elStopBtn.disabled = false;
+            elStopBtn.textContent = '⏹ Stop';
+            elBtnExcel.disabled = (allResults.length === 0);
+            elBtnCsv.disabled = (allResults.length === 0);
+            elBtnJson.disabled = (allResults.length === 0);
+        }
+
+        // ── Polling ───────────────────────────────────────────────
+        function startPolling() {
+            clearInterval(pollingInterval);
+            pollingInterval = setInterval(async () => {
+                if (!currentJobId) return;
+
+                try {
+                    const resp = await fetch(`/api/jobs/${currentJobId}`);
+                    const job = await resp.json();
+
+                    updateStatusDisplay(job);
+
+                    if (job.status === 'completed' || job.status === 'error' || job.status === 'stopped') {
+                        stopStreams();
+                        clearInterval(pollingInterval);
+                        pollingInterval = null;
+                        resetUI();
+                        await loadJobResults(currentJobId);
+                        await loadJobHistory();
+                    }
+                } catch (e) {
+                    // Silently ignore
+                }
+            }, 1500);
+        }
+
+        // ── SSE Streams ───────────────────────────────────────────
+        function startStreams() {
+            stopStreams(); // Clear existing
+
+            for (const jid of activeJobIds) {
+                const es = new EventSource(`/api/jobs/${jid}/stream`);
+                es.onmessage = (event) => {
+                    try {
+                        const data = JSON.parse(event.data);
+                        if (data.error) return;
+
+                        // Update progress
+                        const pct = Math.min(100, Math.round((data.progress / (data.total_found || $('#max_results').value)) * 100));
+                        elProgressBar.style.width = pct + '%';
+                        elProgressText.textContent = `${data.progress || 0} results collected`;
+                        elResultCount.textContent = data.progress || 0;
+
+                        // Periodically refresh results
+                        if (data.progress && data.progress % 5 === 0 && jid === currentJobId) {
+                            loadJobResults(jid);
+                        }
+                    } catch (e) {}
+                };
+                es.onerror = () => {
+                    es.close();
+                };
+                streamSources.push(es);
+            }
+        }
+
+        function stopStreams() {
+            for (const es of streamSources) {
+                es.close();
+            }
+            streamSources = [];
+        }
+
+        // ── Status Display ───────────────────────────────────────
+        function updateStatusDisplay(job) {
+            if (!job) return;
+
+            const max = job.max_results || 100;
+            const progress = job.progress || 0;
+            const pct = Math.min(100, Math.round((progress / max) * 100));
+
+            elProgressBar.style.width = pct + '%';
+            elProgressText.textContent = `${progress} / ${max} results`;
+            elResultCount.textContent = job.business_count || progress;
+
+            switch (job.status) {
+                case 'running':
+                    elStatusDot.className = 'status-dot running';
+                    elStatusText.textContent = 'Scraping...';
+                    elProgressBar.className = 'progress-bar-fill';
+                    break;
+                case 'completed':
+                    elStatusDot.className = 'status-dot completed';
+                    elStatusText.textContent = 'Completed ✓';
+                    elProgressBar.className = 'progress-bar-fill completed';
+                    elProgressText.textContent = `Done — ${progress} results`;
+                    break;
+                case 'error':
+                    elStatusDot.className = 'status-dot error';
+                    elStatusText.textContent = 'Error ✗';
+                    elProgressBar.className = 'progress-bar-fill error';
+                    elProgressText.textContent = job.error_message || 'An error occurred';
+                    break;
+                case 'stopped':
+                    elStatusDot.className = 'status-dot stopped';
+                    elStatusText.textContent = 'Stopped';
+                    elProgressBar.className = 'progress-bar-fill completed';
+                    break;
+            }
+        }
+
+        // ── Render Results ────────────────────────────────────────
+        function renderResults(results) {
+            if (!results || results.length === 0) {
+                elEmptyState.style.display = 'flex';
+                elResultsTable.style.display = 'none';
+                return;
+            }
+
+            elEmptyState.style.display = 'none';
+            elResultsTable.style.display = 'table';
+
+            elResultsBody.innerHTML = results.map((b, i) => {
+                const ratingClass = (b.rating && b.rating >= 4.0) ? 'rating-cell' : '';
+                const ratingDisplay = b.rating ? `${b.rating} ★` : '—';
+                return `
+                    <tr>
+                        <td>${i + 1}</td>
+                        <td class="name-cell" title="${escapeHtml(b.name || '')}">${escapeHtml(b.name || '—')}</td>
+                        <td class="phone-cell">${b.phone ? `<a href="tel:${escapeHtml(b.phone)}">${escapeHtml(b.phone)}</a>` : '—'}</td>
+                        <td class="email-cell">${b.email ? `<a href="mailto:${escapeHtml(b.email)}">${escapeHtml(b.email)}</a>` : (b.website ? '<span style="color: var(--text-muted);">—</span>' : '—')}</td>
+                        <td>${b.whatsapp ? `<a href="https://wa.me/${escapeHtml(b.whatsapp.replace(/[^0-9+]/g, ''))}" target="_blank">${escapeHtml(b.whatsapp)}</a>` : '—'}</td>
+                        <td class="website-cell">${b.website ? `<a href="${escapeHtml(b.website)}" target="_blank" title="${escapeHtml(b.website)}">🔗 Visit</a>` : '—'}</td>
+                        <td title="${escapeHtml(b.address || '')}">${escapeHtml(b.address || '—')}</td>
+                        <td>${b.category ? `<span class="badge badge-yellow">${escapeHtml(b.category.split(',')[0])}</span>` : '—'}</td>
+                        <td class="${ratingClass}">${ratingDisplay}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // ── Export ────────────────────────────────────────────────
+        function exportData(format) {
+            if (!currentJobId) return;
+            window.open(`/api/jobs/${currentJobId}/export/${format}`, '_blank');
+        }
+
+        // ── Delete ────────────────────────────────────────────────
+        async function deleteActiveJob() {
+            if (!currentJobId) return;
+            if (!confirm(`Delete job and all ${allResults.length} results?`)) return;
+
+            try {
+                await fetch(`/api/jobs/${currentJobId}`, { method: 'DELETE' });
+                allResults = [];
+                currentJobId = null;
+                renderResults([]);
+                elResultCount.textContent = '0';
+                elEmptyState.style.display = 'flex';
+                elResultsTable.style.display = 'none';
+                elDeleteBtn.style.display = 'none';
+                elBtnExcel.disabled = true;
+                elBtnCsv.disabled = true;
+                elBtnJson.disabled = true;
+                elStatusDot.className = 'status-dot pending';
+                elStatusText.textContent = 'Ready';
+                elProgressBar.className = 'progress-bar-fill';
+                elProgressBar.style.width = '0%';
+                elProgressText.textContent = 'Waiting to start...';
+                loadJobHistory();
+            } catch (e) {
+                alert('Delete failed: ' + e.message);
+            }
+        }
+
+        // ── Utility ───────────────────────────────────────────────
+        function escapeHtml(str) {
+            if (!str) return '';
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>
